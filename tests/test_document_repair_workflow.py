@@ -38,3 +38,21 @@ def test_document_to_verified_sft_cli(tmp_path):
     row = json.loads((exported/'sft.jsonl').read_text(encoding='utf8'))
     assert row['answer_text'] == 'result = sorted(vals, reverse=True)'
     assert row['source_url'] == chunk['source_url']
+
+
+def test_numeric_output_fallback_preserves_shape_and_type():
+    import doctest
+    import importlib.util
+
+    path = Path(__file__).parents[1]/'scripts'/'prepare_numeric_doctest_checks.py'
+    spec = importlib.util.spec_from_file_location('numeric_doctest_checks', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    namespace = {'checker': doctest.OutputChecker(),
+                 'flags': doctest.NORMALIZE_WHITESPACE | doctest.ELLIPSIS}
+    exec(module.NUMERIC_FALLBACK, namespace)
+    equal = namespace['semantic_equal']
+    assert equal('array([ 1.41421356,  2.23606798])', 'array([1.41421356, 2.23606798])')
+    assert not equal('array([1, 2])', 'array([1., 2.])')
+    assert not equal('array([1, 2])', 'array([[1, 2]])')
+    assert not equal('array([1000000000, 2])', 'array([1000000001, 2])')

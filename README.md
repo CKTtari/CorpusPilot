@@ -64,6 +64,13 @@ python scripts/prepare_document_repairs.py \
   --matched-only --variants-per-example 4
 ```
 
+对于包含数值数组的文档，可以生成支持数值容差、形状及类型检查的执行用例；在后续执行命令中将 `tests.jsonl` 替换为 `tests-numeric.jsonl`：
+
+```bash
+python scripts/prepare_numeric_doctest_checks.py --tests artifacts/repairs/tests.jsonl \
+  --output artifacts/repairs/tests-numeric.jsonl
+```
+
 在 Linux 环境准备执行示例所需的依赖，使用隔离执行器检验原例和变异代码。`CODE_SANDBOX_NUMPY_SITE` 指向 NumPy 所在的 Linux Python 3.10 `site-packages`，`--ds1000-site` 指向同版本的 pandas 等依赖目录。记录实际执行环境的包版本到 `runtime-versions.json`，例如 `{"pandas":"1.5.3"}`：
 
 ```bash
