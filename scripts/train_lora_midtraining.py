@@ -23,23 +23,24 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def validation_loss(model, arrays, length, count):
+def validation_loss(model, arrays, length, count, domain_count=None):
     model.eval()
     result = {}
     with torch.inference_mode():
         for name, values in arrays.items():
+            current_count = domain_count if name == 'domain' and domain_count is not None else count
             available = len(values) // length
-            if available < count:
+            if available < current_count:
                 raise ValueError(f'Not enough validation blocks for {name}')
             losses = []
-            for index in range(count):
+            for index in range(current_count):
                 ids = torch.as_tensor(np.array(
                     values[index * length:(index + 1) * length], dtype=np.int64), device='cuda').unsqueeze(0)
                 with torch.autocast('cuda', dtype=torch.bfloat16):
                     losses.append(float(causal_loss(model, ids)))
             mean = sum(losses) / len(losses)
             result[name] = {'mean_nll': mean, 'perplexity': math.exp(mean),
-                            'blocks': count, 'predicted_tokens': count * (length - 1)}
+                            'blocks': current_count, 'predicted_tokens': current_count * (length - 1)}
     return result
 
 
@@ -51,11 +52,14 @@ def main():
     parser.add_argument('--steps', type=int, default=1024)
     parser.add_argument('--length', type=int, default=512)
     parser.add_argument('--validation-blocks', type=int, default=64)
+    parser.add_argument('--domain-validation-blocks', type=int, help='Override block count for held-out domain documents')
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--learning-rate', type=float, default=1e-5)
     parser.add_argument('--rank', type=int, default=8)
     parser.add_argument('--target-modules', choices=('qv', 'all-linear'), default='qv')
     args = parser.parse_args()
+    if args.validation_blocks < 1 or (args.domain_validation_blocks is not None and args.domain_validation_blocks < 1):
+        raise ValueError('Validation block counts must be positive')
     if args.output.exists():
         raise FileExistsError('Choose a new output directory')
     manifest = json.loads((args.tokens / 'summary.json').read_text(encoding='utf-8'))
@@ -72,6 +76,8 @@ def main():
         validation[name] = np.load(args.tokens / f'{name}-validation.npy', mmap_mode='r', allow_pickle=False)
     domain_path = args.tokens / 'domain-validation.npy'
     if domain_path.exists():
+        if 'domain_validation' in manifest['datasets'] and digest(domain_path) != manifest['datasets']['domain_validation']['sha256']:
+            raise ValueError('Domain validation token hash mismatch')
         validation['domain'] = np.load(domain_path, mmap_mode='r', allow_pickle=False)
     source_file = args.tokens / 'block-sources.jsonl'
     source_rows = [json.loads(line) for line in source_file.read_text(encoding='utf-8').splitlines()]
@@ -91,7 +97,7 @@ def main():
     warmup = max(1, round(args.steps * 0.05))
     torch.cuda.reset_peak_memory_stats()
     started = time.monotonic()
-    before = validation_loss(model, validation, args.length, args.validation_blocks)
+    before = validation_loss(model, validation, args.length, args.validation_blocks, args.domain_validation_blocks)
     args.output.mkdir(parents=True)
     model.train()
     last_loss = None
@@ -120,11 +126,12 @@ def main():
             if step == 1 or step % 50 == 0 or step == args.steps:
                 log.flush()
                 print(f'CPT {step}/{args.steps} loss={last_loss:.4f}', flush=True)
-    after = validation_loss(model, validation, args.length, args.validation_blocks)
+    after = validation_loss(model, validation, args.length, args.validation_blocks, args.domain_validation_blocks)
     model.save_pretrained(args.output / 'adapter')
     summary = {'model': str(args.model), 'recipe': str(args.tokens), 'steps': args.steps,
         'sequence_length': args.length, 'training_input_tokens': len(train),
         'learning_rate': args.learning_rate, 'warmup_steps': warmup, 'seed': args.seed,
+        'domain_validation_blocks': args.domain_validation_blocks,
         'rank': args.rank, 'target_modules': targets,
         'optimizer': 'bitsandbytes Adam8bit, LoRA BF16 forward autocast',
         'loss': 'Exact shifted causal cross-entropy, 64-token checkpointed chunks',

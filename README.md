@@ -34,6 +34,50 @@ spark-submit scripts/spark_midtraining_documents.py --help
 
 如使用模型规划搜索，将 `configs/teacher.env.example` 复制到本地安全位置并填写 API 地址、模型名和密钥；该文件中的凭据仅保存在本地。
 
+## 根据失败反馈采集和加工
+
+准备 JSONL 格式的失败记录，每条记录包含唯一的 `task_id`、任务描述、模型输出和执行反馈，例如：
+
+```json
+{"task_id":"case-1","question_text":"处理缺失值后按列分组","model_completion":"...","feedback_exception":"ValueError","feedback_message":"..."}
+```
+
+参考 `configs/source-catalog.example.json` 配置文档入口、版本、可选数据集和社区搜索源。系统根据失败反馈选择来源并提出搜索线索，在文档索引中定位页面；每轮根据采集结果更新计划，已入库片段可通过 `--existing-chunks` 提供。Spark 将快照、内容片段和搜索线索关联，生成保留来源与版本的文档池：
+
+```bash
+python scripts/run_catalog_dataflow.py --failures failures.jsonl \
+  --catalog configs/source-catalog.example.json --env .env \
+  --output artifacts/collection --data-root data --spark-submit spark-submit \
+  --reference-jsonl evaluation.jsonl answer_text
+```
+
+`--reference-jsonl` 接收用于查重的评测参考文本及其字段名；Parquet 可使用 `--reference`。输出目录的 `summary.json` 和各阶段日志记录采集与处理结果，按来源生成 `spark-<来源ID>/pool.parquet`。Windows 用户也可配置 `--wsl-distribution`、`--spark-home-wsl` 和 `--java-home-wsl`，对应结果位于 `spark-<来源ID>/output/pool.parquet`。
+
+## 从文档构建可执行训练样本
+
+从文档池提取代码示例，恢复同一函数定义下需要的前序上下文，并生成代码变异及执行检查：
+
+```bash
+python scripts/prepare_document_repairs.py \
+  --pool artifacts/collection/spark-pandas-docs-15/pool.parquet \
+  --output artifacts/repairs --recover-imports --recover-context \
+  --matched-only --variants-per-example 4
+```
+
+在 Linux 环境准备执行示例所需的依赖，使用隔离执行器检验原例和变异代码。`CODE_SANDBOX_NUMPY_SITE` 指向 NumPy 所在的 Linux Python 3.10 `site-packages`，`--ds1000-site` 指向同版本的 pandas 等依赖目录。记录实际执行环境的包版本到 `runtime-versions.json`，例如 `{"pandas":"1.5.3"}`：
+
+```bash
+python scripts/evaluate_mbpp_wsl.py --samples artifacts/repairs/samples.jsonl \
+  --tests artifacts/repairs/tests.jsonl --output artifacts/checks \
+  --task-label MBPP --source-quality-check --ds1000-site /path/to/site-packages
+python scripts/annotate_document_runtime.py --candidates artifacts/repairs/candidates.jsonl \
+  --versions runtime-versions.json --output artifacts/versioned
+python scripts/export_verified_document_sft.py --candidates artifacts/versioned/candidates.jsonl \
+  --checks artifacts/checks/results.jsonl --output artifacts/sft-data
+```
+
+导出的 `sft.jsonl` 可用于监督微调；文档池中的文本可用于构建继续预训练配方。两类产物保留共同的来源、版本与快照信息，便于追踪和筛选。
+
 ## 继续预训练
 
 准备 UTF-8 JSONL，每行包含 `text`，可选 `id`。按任务划分训练集、代码验证集、通用文本验证集和目标领域验证集，每个文件使用相同格式：

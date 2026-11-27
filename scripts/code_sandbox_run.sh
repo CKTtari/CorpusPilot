@@ -18,14 +18,13 @@ cp -L /lib/x86_64-linux-gnu/libm.so.6 /lib/x86_64-linux-gnu/libexpat.so.1 \
   /lib/x86_64-linux-gnu/libseccomp.so.2 "$ROOT/lib/x86_64-linux-gnu/"
 cp -L /lib64/ld-linux-x86-64.so.2 "$ROOT/lib64/"
 if [[ "${2:-}" == '--numpy' || "${2:-}" == '--ds1000' ]]; then
-  NUMPY_SITE="$PROJECT_ROOT/data/engines/wsl-numpy-1.26.4/site-packages"
-  NUMPY_TAR="$PROJECT_ROOT/data/engines/wsl-numpy-1.26.4/numpy-runtime.tar"
+  NUMPY_SITE="${CODE_SANDBOX_NUMPY_SITE:-$PROJECT_ROOT/data/engines/wsl-numpy-1.26.4/site-packages}"
+  NUMPY_TAR="${CODE_SANDBOX_NUMPY_TAR:-$PROJECT_ROOT/data/engines/wsl-numpy-1.26.4/numpy-runtime.tar}"
   [[ -d "$NUMPY_SITE/numpy" && -d "$NUMPY_SITE/numpy.libs" ]] || { echo 'Missing staged Linux NumPy' >&2; exit 1; }
   mkdir -p "$ROOT/usr/lib/python3/dist-packages"
   if [[ "${2:-}" == '--ds1000' ]]; then
     DS_SITE="$(realpath -- "${CODE_SANDBOX_DS1000_SITE:?Missing DS-1000 package path}")"
-    [[ "$DS_SITE" == "$PROJECT_ROOT"/data/engines/*/site-packages && -d "$DS_SITE/pandas" ]] \
-      || { echo 'Missing project-scoped DS-1000 packages' >&2; exit 1; }
+    [[ -d "$DS_SITE/pandas" ]] || { echo 'Missing DS-1000 packages' >&2; exit 1; }
     mkdir -p "$ROOT/usr/local/lib/python3.10/dist-packages"
     mount --bind "$NUMPY_SITE" "$ROOT/usr/lib/python3/dist-packages"
     mount -o remount,bind,ro "$ROOT/usr/lib/python3/dist-packages"

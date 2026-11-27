@@ -7,8 +7,16 @@ from copy import deepcopy
 
 from lxml import html
 
-PARSER_VERSION = "html-blocks-v2"
+PARSER_VERSION = "html-blocks-v4"
 BLOCK_TAGS = {"h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "pre", "table", "dt"}
+
+
+def definition_text(element) -> str:
+    """Separate Sphinx parameter names from adjacent type classifiers."""
+    copy = deepcopy(element)
+    for classifier in copy.xpath('.//*[contains(concat(" ", normalize-space(@class), " "), " classifier ")]'):
+        classifier.text = ' ' + (classifier.text or '')
+    return ' '.join(copy.text_content().split())
 
 
 def extract_document(page: str, url: str, declared_version: str | None = None) -> dict:
@@ -35,7 +43,7 @@ def extract_document(page: str, url: str, declared_version: str | None = None) -
                              for row in element.xpath(".//tr"))
             kind = "table"
         else:
-            text = " ".join(element.text_content().split())
+            text = definition_text(element) if tag == 'dt' else " ".join(element.text_content().split())
             kind = "heading" if tag.startswith("h") else "signature" if tag == "dt" else "text"
         if not text.strip():
             continue
@@ -54,7 +62,7 @@ def extract_document(page: str, url: str, declared_version: str | None = None) -
             # outside the <dd> containing its description and examples.
             definitions = element.xpath("ancestor::dd[1]/preceding-sibling::dt[1]")
             if definitions:
-                signature = " ".join(definitions[0].text_content().split()) or None
+                signature = definition_text(definitions[0]) or None
         if signature:
             path.append(signature)
         blocks.append({"block_id": f"b{len(blocks)}", "kind": kind, "text": text,
@@ -92,6 +100,7 @@ def chunk_document(document: dict, target_chars: int = 1800) -> list[dict]:
                        "text": text, "source_url": document["source_url"], "heading_path": path,
                        "source_version": document.get("source_version"), "parser_version": version,
                        "block_ids": [b["block_id"] for b in pending],
+                       "block_kinds": [b["kind"] for b in pending],
                        "code_blocks": sum(b["kind"] == "code" for b in pending),
                        "oversized_atomic_block": len(text) > target_chars})
         pending, pending_chars = [], 0

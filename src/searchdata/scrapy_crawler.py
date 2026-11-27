@@ -14,6 +14,17 @@ from searchdata.storage import read_jsonl, utc_now, write_json, write_jsonl
 from searchdata.structured import PARSER_VERSION, chunk_document, extract_document
 
 
+def reserve_page(url: str, reserved: set[str], limit: int) -> bool:
+    """Count a page once while allowing its retries through the downloader."""
+    url = canonical_url(url)
+    if url in reserved:
+        return True
+    if len(reserved) >= limit:
+        return False
+    reserved.add(url)
+    return True
+
+
 def crawl_structured(config_path: Path, root: Path) -> dict:
     import scrapy
     from scrapy.crawler import CrawlerProcess
@@ -44,6 +55,7 @@ def crawl_structured(config_path: Path, root: Path) -> dict:
     current = {row["doc_id"]: row for row in read_jsonl(path)} if path.exists() else {}
     events, revisions = [], []
     counts = {"responses": 0, "page_requests": 0}
+    reserved_pages: set[str] = set()
 
     class PageBudget:
         def process_request(self, request, spider):
@@ -54,11 +66,11 @@ def crawl_structured(config_path: Path, root: Path) -> dict:
                 from scrapy.exceptions import IgnoreRequest
                 request.meta["searchdata_ignore_reason"] = "out_of_scope_request_blocked"
                 raise IgnoreRequest("Request left configured collection scope")
-            if counts["page_requests"] >= max_pages:
+            if not reserve_page(request.url, reserved_pages, max_pages):
                 from scrapy.exceptions import IgnoreRequest
                 request.meta["searchdata_ignore_reason"] = "budget_not_scheduled"
                 raise IgnoreRequest("Page request budget reached")
-            counts["page_requests"] += 1
+            counts["page_requests"] = len(reserved_pages)
             if config.get("conditional_requests", False):
                 url = canonical_url(request.url)
                 if request.meta.get("searchdata_validator_url") != url:
@@ -163,6 +175,10 @@ def crawl_structured(config_path: Path, root: Path) -> dict:
                 raise CloseSpider("Page response budget reached")
 
         def follow_links(self, response):
+            # Scrapy treats DEPTH_LIMIT=0 as unlimited, while this project's
+            # zero-depth configuration means fetch the supplied seeds only.
+            if int(config.get('max_depth', 3)) == 0:
+                return
             for href in response.css("a::attr(href)").getall():
                 url = canonical_url(response.urljoin(href))
                 if in_scope(url, config["allowed_hosts"], config["allowed_path_prefixes"]):
@@ -174,6 +190,10 @@ def crawl_structured(config_path: Path, root: Path) -> dict:
         "CONCURRENT_REQUESTS": 2, "CONCURRENT_REQUESTS_PER_DOMAIN": 2,
         "DOWNLOAD_DELAY": float(config["delay_seconds"]), "DOWNLOAD_DELAY_JITTER": 0,
         "DOWNLOAD_TIMEOUT": float(config["timeout_seconds"]), "RETRY_TIMES": 1,
+        "AUTOTHROTTLE_ENABLED": bool(config.get("autothrottle", True)),
+        "AUTOTHROTTLE_START_DELAY": max(float(config["delay_seconds"]), 0.8),
+        "AUTOTHROTTLE_TARGET_CONCURRENCY": float(config.get("target_concurrency", 1.0)),
+        "AUTOTHROTTLE_MAX_DELAY": float(config.get("max_delay_seconds", 60)),
         "LOG_LEVEL": "WARNING", "TELNETCONSOLE_ENABLED": False,
         "REMOTE_CONTROL_ENABLED": False,
         "REMOTE_CONTROL_JOBS_DIR": str((collection / "remote-jobs").resolve()),

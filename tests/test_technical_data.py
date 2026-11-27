@@ -18,7 +18,7 @@ def test_sphinx_signature_follows_description_when_chunk_is_split():
     examples = [c for c in chunks if 'print(math.cbrt(8))' in c['text']]
     assert len(descriptions) == 1 and 'math.cbrt(x)' in descriptions[0]['text']
     assert len(examples) == 1 and 'math.cbrt(x)' in examples[0]['text']
-    assert all(c['parser_version'] == 'html-blocks-v2' for c in chunks)
+    assert all(c['parser_version'] == 'html-blocks-v4' for c in chunks)
 
 
 def test_markdownify_adapter_keeps_signature_and_parser_lineage():
