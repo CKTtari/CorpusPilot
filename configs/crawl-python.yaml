@@ -1,0 +1,15 @@
+name: python-code-docs
+seeds:
+  - https://docs.python.org/3.13/library/stdtypes.html
+  - https://docs.python.org/3.13/library/collections.html
+  - https://docs.python.org/3.13/library/itertools.html
+allowed_hosts:
+  - docs.python.org
+allowed_path_prefixes:
+  - /3.13/library/
+max_pages: 8
+max_depth: 1
+delay_seconds: 1.0
+timeout_seconds: 30
+user_agent: CodeCorpusPilot/1.0
+source_version: Python-3.13-docs
