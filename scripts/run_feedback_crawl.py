@@ -35,9 +35,14 @@ def canonical_source(url):
     return url
 
 
+def provider_auth_failure(exc):
+    """Authentication and access failures require a provider state change."""
+    return re.search(r'\bTeacher HTTP (401|403)\b', str(exc)) is not None
+
+
 def matches_signature(chunk, symbol):
     """Match a planned symbol to a definition in the chunk's structural path."""
-    headings = chunk.get('heading_path') or []
+    headings = chunk.get('heading_path') or ([chunk['signature']] if chunk.get('signature') else [])
     if not symbol or not headings:
         return False
     parts = symbol.split('.')
@@ -167,6 +172,8 @@ def main():
     seen = {canonical_source(chunk['source_url']) for chunk in existing_chunks}
     satisfied, all_docs, all_chunks, decisions = set(), [], [], []
     stop_reason = 'round_budget_exhausted'
+    provider_unavailable = None
+    discovery_failures = 0
     first_round = 1
     if args.resume:
         task_map = {str(row['task_id']): row for row in plans}
@@ -199,7 +206,7 @@ def main():
         if len(satisfied) == len(plans):
             stop_reason = 'all_tasks_have_signature_matches'
             break
-        if inventory:
+        if inventory and provider_unavailable is None:
             remaining = [{'task_id': str(r['task_id']), 'question': r['question_text'],
                           'model_completion': r.get('model_completion'), 'exception': r.get('feedback_exception'),
                           'failure_message': r.get('feedback_message'), 'reached_token_limit': r.get('reached_token_limit', False)}
@@ -216,7 +223,11 @@ def main():
                     if isinstance(batch_items, list):
                         items.extend(batch_items)
                 except ValueError as exc:
+                    discovery_failures += 1
                     print(f'Discovery request failed for {len(batch)} tasks: {type(exc).__name__}', flush=True)
+                    if provider_auth_failure(exc):
+                        provider_unavailable = 'provider_auth_or_access_failure'
+                        break
             task_map = {str(row['task_id']): row for row in plans if str(row['task_id']) not in satisfied}
             discoveries = []
             for item in items:
@@ -238,7 +249,7 @@ def main():
                 break
         candidates = plan_pages(plans, seen, satisfied, 1000, args.source_host, args.source_prefix)
         selected = candidates[:args.pages_per_round]
-        if teacher and candidates:
+        if teacher and candidates and provider_unavailable is None:
             tasks = [{'id': str(r['task_id']), 'question': r['question_text'], 'model_completion': r.get('model_completion'),
                       'exception': r.get('feedback_exception'), 'failure_message': r.get('feedback_message'),
                       'reached_token_limit': r.get('reached_token_limit', False)}
@@ -265,10 +276,12 @@ def main():
                     model_selected.append({**lookup[action['url']], 'model_reason': reason})
                 selected = model_selected
             except ValueError as exc:
+                if provider_auth_failure(exc):
+                    provider_unavailable = 'provider_auth_or_access_failure'
                 print(f'Model page selection failed; retaining weighted coverage choices: {type(exc).__name__}', flush=True)
                 selected = [{**item, 'model_reason': 'fallback_weighted_coverage'} for item in selected]
         if not selected:
-            stop_reason = 'no_eligible_candidates'
+            stop_reason = 'provider_unavailable_no_candidates' if provider_unavailable else 'no_eligible_candidates'
             break
         name = f"feedback-crawl-{args.run.name}-r{n}"
         cfg = {'name': name, 'seeds': [x['url'] for x in selected],
@@ -309,6 +322,8 @@ def main():
                'tasks_with_all_proposed_symbols': len(satisfied),
                'existing_pages': len({chunk['source_url'] for chunk in existing_chunks}),
                'page_selection': 'model' if teacher else 'greedy',
+               'provider_unavailable': provider_unavailable,
+               'discovery_failures': discovery_failures,
                'inventory_discovery': bool(inventory),
                'plans_sha256': {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in args.plan},
                'scope': 'Uses input task feedback and candidate plans. Matching is a retrieval diagnostic, not an independently judged relevance label.'}

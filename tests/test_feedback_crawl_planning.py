@@ -13,6 +13,13 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
+def test_auth_failure_is_distinguished_from_bad_response():
+    assert module.provider_auth_failure(ValueError('Teacher HTTP 403; attempt retained'))
+    assert module.provider_auth_failure(ValueError('Teacher HTTP 401; attempt retained'))
+    assert not module.provider_auth_failure(ValueError('Teacher HTTP 503; attempt retained'))
+    assert not module.provider_auth_failure(ValueError('invalid model response'))
+
+
 def test_signature_matches_definition_not_incidental_mention():
     real = {'heading_path': ['String Methods', 'str.count(sub[, start[, end]])¶']}
     incidental = {'heading_path': ['String Methods', 'Other details'], 'text': 'str.count is mentioned'}
@@ -25,6 +32,9 @@ def test_signature_matches_definition_not_incidental_mention():
     parameter = {'heading_path': ['numpy.all#', 'axis None or int, optional']}
     assert module.matches_signature(parameter, 'numpy.all')
     assert not module.matches_signature(parameter, 'numpy.allclose')
+    old_pool = {'doc_id': 'numpy.allclose', 'signature': 'numpy.allclose(a, b, rtol=1e-5)'}
+    assert module.matches_signature(old_pool, 'numpy.allclose')
+    assert not module.matches_signature(old_pool, 'numpy.all')
 
 
 def test_selection_uses_uncovered_tasks_after_previous_round():
