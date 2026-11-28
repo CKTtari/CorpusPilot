@@ -1,6 +1,6 @@
-# CodeCorpusPilot
+# CorpusPilot
 
-CodeCorpusPilot 是面向代码模型的数据构建、训练与评测工具集。它将技术文档采集、搜索规划、Spark 数据加工、继续预训练、监督微调和代码执行评测串联，帮助使用者围绕自己的任务组织数据并追踪模型变化。
+CorpusPilot 是面向模型能力提升的数据构建、训练与评测工具集。它将资料采集、搜索规划、Spark 数据加工、继续预训练、监督微调和模型评测串联，帮助使用者围绕自己的任务组织数据并追踪模型变化。项目以代码生成任务为示例，提供代码执行评测流程。
 
 ## 工作流程
 
@@ -15,8 +15,8 @@ CodeCorpusPilot 是面向代码模型的数据构建、训练与评测工具集�
 需要 Python 3.10 或以上版本。Spark 工作需要 Java 与 Spark；模型训练需要支持 BF16 的 NVIDIA GPU 和兼容 CUDA 的 PyTorch。
 
 ```bash
-git clone https://github.com/CKTtari/CodeCorpusPilot.git
-cd CodeCorpusPilot
+git clone https://github.com/CKTtari/CorpusPilot.git
+cd CorpusPilot
 python -m pip install -e ".[crawl,spark,training]"
 ```
 
