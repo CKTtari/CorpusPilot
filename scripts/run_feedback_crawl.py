@@ -321,7 +321,9 @@ def main():
                'chunks': len(all_chunks), 'tasks_with_matching_chunk': len(evaluate_plan_coverage(plans, existing_chunks + all_chunks)[0]),
                'tasks_with_all_proposed_symbols': len(satisfied),
                'existing_pages': len({chunk['source_url'] for chunk in existing_chunks}),
-               'page_selection': 'model' if teacher else 'greedy',
+               'page_selection': 'model_or_fallback' if teacher else 'greedy',
+               'model_selected_pages': sum(bool(row.get('model_reason')) and row.get('model_reason') != 'fallback_weighted_coverage'
+                                           for row in decisions),
                'provider_unavailable': provider_unavailable,
                'discovery_failures': discovery_failures,
                'inventory_discovery': bool(inventory),
